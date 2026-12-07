@@ -9,9 +9,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  # typecheck, test, build and e2e: the shared flywheel gate (github.com/Chartres/flywheel-ci)
+  gate:
+    uses: Chartres/flywheel-ci/.github/workflows/web-gate.yml@main
+    secrets: inherit
+
+  # The data check and the dist the deploy ships.
+  build:
+    needs: gate
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,8 +30,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       - run: npm run validate-data
       - run: npm run build
       - uses: actions/upload-artifact@v4
@@ -31,7 +40,7 @@ jobs:
   # Cloudflare Pages: production on main, preview URL on claude/** branches.
   # Needs repo secrets CLOUDFLARE_API_TOKEN (Account.Pages:Edit) + CLOUDFLARE_ACCOUNT_ID.
   deploy:
-    needs: test
+    needs: build
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     env:
